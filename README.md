@@ -5,7 +5,6 @@
 2. [Implementación Tareas y Funciones](#2-implementación-tareas-y-funciones)
 3. [Control_de_seguimiento_de_linea](#3-control-de-seguimiento-de-línea)
 4. [Problemas_encontrados_y_soluciones](#4-Problemas-encontrados-y-soluciones)
-5. [Problemas encontrados y soluciones](#5-problemas-encontrados-y-soluciones)
 5. [Demostración](#5-demostración)
 
 ---
@@ -79,5 +78,5 @@ RELLENA
 
 ---
 
-## 7. Demostración
+## 5. Demostración
 [![Vídeo Circuito](https://img.youtube.com/vi/PUHDav_ZvWg/0.jpg)](https://www.youtube.com/watch?v=PUHDav_ZvWg)
