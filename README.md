@@ -49,18 +49,6 @@ En el tema de la velocidad lineal la hice adaptativa, la velocidad base baja cua
 
 ---
 
-## 5. Seguridad: Temporizador Watchdog
-Para garantizar la recuperación automática ante cualquier bloqueo imprevistointegré el Watchdog con <avr/wdt.h>:
-- Al iniciar setup() se llama a wdt_disable() para evitar bucles de reinicio
-- Al finalizar setup() se activa con wdt_enable(WDTO_4S) (margen de 4 segundos, suficiente para que el timeout de pulseIn() no provoque falsos reinicio
-- Al principio de cada iteración de loop() se ejecuta wdt_reset(). Si el microcontrolador se bloquea más de 4 segundos, se reinicia automáticamente volviendo al modo ARRANQUE
-
----
-
-## 6. Problemas encontrados y soluciones
-- **Lecturas del ultrasonidos** al principio el daba distancias falsas por dispararse demasiado rapido en cada vuelta del controlador. Se solucionado con ervicio_thread.setInterval(100)
-- **Rebotes al soltar el boton de interrupcion** al soltar el botón tras 2 3 segundos, un rebote rápido a LOW sobrescribia el tiempo inicial y hacía fallar el reinicio. Se resolvio combinando un filtro de 50 ms con el bool boton_presionado.
-* **Parpadeo del LCD** la pantalla. Se resolvió guardando posicion_menu_anterior en los menus y mostrando por pantalla cada mas tiempo
 
 ---
 
