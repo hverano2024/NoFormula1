@@ -4,8 +4,9 @@
 1. [Introducción y Arquitectura del Sistema](#1-introducción-y-arquitectura-del-sistema)
 2. [Implementación Tareas y Funciones](#2-implementación-tareas-y-funciones)
 3. [Control_de_seguimiento_de_linea](#3-control-de-seguimiento-de-línea)
-4. [Problemas_encontrados_y_soluciones](#4-Problemas-encontrados-y-soluciones)
-5. [Demostración](#5-demostración)
+4. [ESP32 y mensajes MQTT](#4-esp32-y-mensajes-mqtt)
+5. [Problemas_encontrados_y_soluciones](#5-Problemas-encontrados-y-soluciones)
+6. [Demostración](#6-demostración)
 
 ---
 
@@ -28,7 +29,7 @@ En marcha: sigue la línea hasta que detecta un obstáculo y se detiene.
 Uso xTaskCreate para crear las tres tareas en setup(), y el loop() se queda vacío porque el planificador de FreeRTOS es quien reparte el tiempo.
 - TaskFollowLine se ejecuta cada 30 ms y mientras que mqttReady sea false se para los motores y no hace nada más y tambien los para si hay obstacle sino se calcula el error con getError(), suma uno a totalReadings (y a visibleReadings si la línea se ve) y decide donde si lost es true llama a recover() y si es false se calcula las velocidades con getVelocity() y las envia con setMotors() y guarda error_prev.
 - TaskUltrasonic cada 60 ms lanza un pulso de 10 µs por TRIG y mide el eco con pulseIn saca la distancia en cm y si está entre 1 y 15 cm pone obstacle = true para que con la inercia frene viene en el espacio de 5 a 8 cm en la media de las iteraiones nos da una distancia de obstaculo de 7 cm. Si pulseIn da timeout, la duración es 0 y no se considera obstáculo. En el ambito del uso de FreeRtos se usa en pulseIn con vTaskSuspendAll() y xTaskResumeAll() para que el planificador no interrumpa la medición del pulso, ya que si cambiase de tarea a mitad de la medida, la duración saldría falsa.
-- TaskSerialComm MARCOS RELLENA ESTO
+- TaskSerialComm se ejecuta cada 45 ms, y es la función que se encarga de la comunicación entre la placa Arduino UNO y la ESP32. Su función es leer el mensaje de MQTT_OK que envía la ESP una vez se conecta, así como enviar mensajes dependiendo de lo que haga el robot. Estos mensajes que se envían por el cable serie, luego son utilizados por la ESP para generar los MQTT correspondientes.
 - Funciones auxiliares:
   - setMotor satura cada velocidad a + o - 255 y según el signo de la velocidad cambia el pin de dirección y escribe el PWM en valor absoluto asi se puede dar marcha atrás
   - getError lee los tres sensores, actualiza el LED y la variable lost, y devuelve el error
@@ -47,36 +48,32 @@ Uso xTaskCreate para crear las tres tareas en setup(), y el loop() se queda vac�
 
 - Para pérdida de línea si ningún sensor supera el umbral, lost pasa a true y el LED se pone rojo. En ese caso no se usa el PD, sino recover(), que gira el coche sobre sí mismo hacia el lado donde se vio la línea por última vez basandose en el error_prev para saber la orientacion de giro si error_prev > 0: setMotors(-155, 235), gira a la izquierda si no setMotors(235, -155) gira a la derecha asique siempre una rueda va hacia delante y la otra hacia atrás. En cuanto un sensor vuelve a ver la línea, se retoma el PD. Mientras la línea está perdida, error_prev no se actualiza, así que conserva el último lado válido
 
-- Porcentaje de línea visible MARCOS RELLENA ESTO
+- Para calcular el porcentaje de línea visible, utilizamos dos contadores distintos, totalReadings y visibleReadings. Dentro de TaskFollowLine(), cada iteración de la función, es decir, cada lectura de los sensores, incrementamos el contador de lecturas totales. Y utilizando la condición anterior, si lost es False, se incrementa el contador de lecturas visibles (si no se ha perdido la línea es que la estamos viendo). Hallamos el porcentaje final con una regla de tres: visibleReadings*100/totalReadings.
 
-RELLENA
-
-
-
-RELLENA
-
-En cada iteración sumo una lectura al total (totalReadings) y otra a las visibles (visibleReadings) si hay línea. El porcentaje 100 · visibleReadings / totalReadings mide lo bien que ha seguido el coche el recorrido.
-
-- Cuando el ultrasonidos detecta un obstáculo, TaskFollowLine detiene los motores y eso marca el final de la vuelta.
+- Cuando el ultrasonidos detecta un obstáculo, TaskFollowLine detiene los motores y eso marca el final de la vuelta. TaskSerialComm espera 300 ms desde que se detecta el obstáculo para asegurar que el robot se ha detenido y enviar la distancia correcta.
 
 
 ---
-## 4. Problemas encontrados y soluciones
+## 4. ESP32 y mensajes MQTT
+
+El código de nuestra ESP cuenta con tres funciones principales que se ejecutan en cada iteración del bucle principal.
+
+-maintainConnection(), como dice su nombre, es la que se encarga de la conexión al Wifi y al servidor MQTT. Utilizando Wifi.status() comprobamos el estado de la conexión. Si es la primera iteración o si se pierde la conexión, se llama a Wifi.begin para conectarse. Se hace lo mismo para el servidor MQTT. Si no estaba ya conectado, al conectarse a ambas manda por Serial2 el mensaje MQTT_OK. En caso de que ya estuvieran los dos conectados, la función no hace nada más.
+
+-readUno() se encarga de leer lo que llega a través de Serial2, es decir, lo que envía el Arduino. Lee, y procesa lo leído con handleUnoLine(), que se encarga de comparar los strings leídos y construir un mensaje MQTT y otro, dependiendo de lo que haya leído.
+
+-Tenemos tres funciones diferentes para construir mensajes, ya que hay tres tipos de mensajes. Uno simple, otro que añade el tiempo y otro que añade un valor númerico (distancia o linea visible). Cada una construye el json con sus argumentos y llama a la función publishJson() para que lo envíe.
+
+-pingIfNeeded() envía el ping cada 4000 ms. El primero se envía desde handleUnoLine(), en el momento en el que se envía START. Se guarda con milis() ese instante de tiempo en lastPing y dentro de pingIfNeeded() comprobamos en casa iteración si han pasado 4000 ms. Una vez hayan pasado se envía otro y se actualiza lastPing con ese instante de tiempo.
+
+---
+## 5. Problemas encontrados y soluciones
 
 - Distancias falsas del ultrasonidos: el planificador podía interrumpir la medida de pulseIn. Se resolvió con vTaskSuspendAll() / xTaskResumeAll().
 - El coche se salía en curvas al subir la velocidad: se resolvió ajustando KP y KD por prueba y error, sin bajar tanto KD.
 - Umbral de línea: con valores bajos detectaba línea en zonas poco oscuras o con suciedad o mas iluminacion, y con valores altos corregía demasiado por fluidez y seguridad me decidi en 750
-
-
-MARCOS RELLENA ESTO
-
-RELLENA
-
-
-
-RELLENA
-
+-En un principio intentamos aplicar FreeRTOS también en la ESP, para poder realizar los pings de forma periódica y tener una tarea que leyese y crease los mensajes. Al final cambiamos esta decisión, ya que complicaba mucho el código. Al tener una tarea mandando pings, otra mandando otros mensajes, y cada una con periodos diferentes, hacía necesaria una cola para evitar que se sobrescribieran, ya que todos los mensajes se envían al mismo socket. Además, hacía muy complicado coordinar el ping y su periodo con el momento en el que empezaba la vuelta, por lo que aunque cada ping difería en 4000 ms, el primero no salía al principio de la vuelta, por tanto todos los demás se enviaban a destiempo. Para solucionarlo decidimos deshacernos de FreeRTOS en la ESP, y utilizarlo únicamente en la Arduino. Esto simplificó mucho el código y eliminó la necesidad de la cola.
 ---
 
-## 5. Demostración
+## 6. Demostración
 [![Vídeo Circuito](https://img.youtube.com/vi/PUHDav_ZvWg/0.jpg)](https://www.youtube.com/watch?v=PUHDav_ZvWg)
